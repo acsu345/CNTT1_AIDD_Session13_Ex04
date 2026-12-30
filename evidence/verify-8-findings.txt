@@ -1,0 +1,39 @@
+# Bằng chứng kiểm tra 8 phát hiện trước khi sửa (30/12/2026)
+
+## 1. Kết quả chạy kiểm thử trực tiếp trên server thật (CSDL tạm qua tests/server-helper.js)
+
+Lệnh chạy: `node verify_findings.mjs`
+
+```text
+=== Finding 1 (2MB payload) ===
+POST /api/bookings status: 201 body: {"ok":true}
+Saved title length in DB: 2097152
+
+=== Finding 2 (weeks=100) ===
+POST /api/bookings status: 400 body: {"error":"Số tuần lặp phải là số nguyên từ 2 đến 12"}
+
+=== Finding 3 (SQLi on owner) ===
+GET /api/bookings?owner=Nam'%20OR%20'1'%3D'1
+status: 200 rows returned: 0 body: []
+
+=== Finding 4 (Cancel another user booking without auth) ===
+Target booking: {"id":3,"owner":"Hà","title":"Phỏng vấn"}
+PATCH /api/bookings/3/cancel status: 200 body: {"ok":true,"id":3,"status":"cancelled","cancelledIds":[3]}
+
+=== Finding 6 (Past date 2020-01-01) ===
+POST /api/bookings status: 201 body: {"ok":true}
+
+=== Finding 7 (Cancel already-cancelled booking) ===
+PATCH /api/bookings/3/cancel (2nd time) status: 200 body: {"ok":true,"id":3,"status":"cancelled","cancelledIds":[]}
+
+=== Finding 8 (Non-existent roomId=9999) ===
+POST /api/bookings status: 400 body: {"error":"Thông tin chưa hợp lệ"}
+```
+
+## 2. Đối chiếu tài liệu cho phát hiện #4 và #5
+
+- `AGENTS.md` mục 6:
+  `6. Màn hình Lịch của tôi không đăng nhập: Không có màn đăng nhập; Lịch của tôi hiển thị các lịch của Nam...`
+- `docs/reschedule-plan.md`:
+  `| 4 | Nút đổi giờ trên màn Lịch của tôi | Chưa làm, để đợt sau |`
+- `src/MyBookingsView.jsx`: chỉ có nút `Hủy lịch`, chưa có nút đổi giờ.

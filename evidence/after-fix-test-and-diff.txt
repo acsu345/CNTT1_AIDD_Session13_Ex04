@@ -1,0 +1,69 @@
+# Bằng chứng sau khi sửa lỗi #1 (30/12/2026)
+
+## 1. Kết quả `git diff --stat` của phần sửa lỗi
+
+Lệnh chạy: `git diff --stat` (commit `8a81a78`)
+
+```text
+ server/index.js          | 19 +++++++++++++++++--
+ tests/safety.api.test.js | 11 +++++++++++
+ 2 files changed, 28 insertions(+), 2 deletions(-)
+```
+
+Nhận xét: Chỉ đúng 2 tệp trong phạm vi được sửa (`server/index.js` để giới hạn dung lượng body 16 KB cho `POST /api/bookings` và `tests/safety.api.test.js` để bổ sung test tự động). Không có tệp nào ngoài phạm vi bị thay đổi.
+
+## 2. Kết quả chạy toàn bộ bộ test (`npm test`)
+
+Lệnh chạy: `npm test`
+
+```text
+> test
+> node --test
+
+TAP version 13
+# Subtest: Booking API
+    ok 1 - creates a single booking and reflects it in bookings and room availability
+    ok 2 - rejects invalid booking payloads with 400
+    ok 3 - rejects overlapping bookings in the same room but allows adjacent slots and other rooms
+    ok 4 - handles weekly recurring bookings, validation, and partial conflicts
+    ok 5 - cancels a booking by status and frees the slot for re-booking
+    ok 6 - cancels following occurrences in a weekly series
+    ok 7 - returns 404 when cancelling a non-existent booking
+    ok 8 - (1) allows cancelling a booking that starts in the future
+    ok 9 - (2) rejects cancelling a booking that has already started or passed with 409 and Vietnamese message, keeping status booked
+    ok 10 - (3) cancelling following occurrences only cancels unstarted occurrences
+    ok 11 - returns 404 when rescheduling a non-existent booking
+    ok 12 - rejects invalid time ranges when rescheduling with 400
+    ok 13 - rejects rescheduling a cancelled booking with 409 and keeps original times
+    ok 14 - rejects rescheduling a past or ongoing booking with 409 and keeps original times
+    1..14
+ok 1 - Booking API
+# Subtest: date helpers
+    ok 1 - formatDateVN converts YYYY-MM-DD to DD/MM/YYYY
+    ok 2 - formatDateVN handles empty or non-ISO values gracefully
+    ok 3 - addDaysISO adds days across month and year boundaries
+    ok 4 - generateWeeklyDates returns weekly ISO dates for the given week count
+    ok 5 - isBookingNotStarted checks future date and same-day start time
+    ok 6 - isValidTimeRange validates HH:MM format and endTime > startTime
+    ok 7 - reads the current time as Vietnam time on any machine
+    1..7
+ok 2 - date helpers
+# Subtest: Booking API safety
+    ok 1 - answers 400 and stays alive on broken JSON
+    ok 2 - rejects a title made of spaces only
+    ok 3 - rejects a date that does not exist
+    ok 4 - rejects a room that does not exist
+    ok 5 - rejects oversized POST /api/bookings payloads with 413 and saves nothing
+    ok 6 - moves a booking to a free time
+    ok 7 - refuses to move a booking onto another one
+    1..7
+ok 3 - Booking API safety
+1..3
+# tests 28
+# suites 3
+# pass 28
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+```

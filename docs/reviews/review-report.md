@@ -1,0 +1,26 @@
+# Biên bản review
+
+Phạm vi review: 8 phát hiện trong `docs/agent-review.md` đối với dự án `ex04/app` (API backend `server/index.js`, CSDL `server/db.js`, giao diện `src/MyBookingsView.jsx`, đặc tả `AGENTS.md`, kế hoạch `docs/reschedule-plan.md`, và bộ test `tests/`).
+Ngày review: 30/12/2026
+
+| # | Phát hiện | Mức agent xếp | Đã kiểm bằng cách nào | Phân loại | Quyết định và lý do |
+|---|---|---|---|---|---|
+| 1 | `POST /api/bookings` không giới hạn kích thước dữ liệu gửi lên, một nội dung dài vài MB vẫn được lưu. | Cao | Gửi `POST /api/bookings` với `title` dài 2 MB (`2,097,152` ký tự `'A'`) vào server chạy thật trên CSDL tạm; kết quả trả `201 {"ok":true}` và `GET /api/bookings?owner=Nam` xác nhận bản ghi lưu trong SQLite có `title.length = 2097152`. Đọc `server/index.js` thấy vòng lặp `for await (const chunk of request)` không giới hạn dung lượng. | đã xác nhận | **Chọn sửa ngay.** Lỗi mức Cao duy nhất được xác nhận, dễ bị lạm dụng gây tràn RAM/phình CSDL (DoS), phạm vi sửa gọn trong `server/index.js` và không ảnh hưởng test hiện có. |
+| 2 | Đặt lặp hằng tuần với `weeks` bằng 100 sẽ tạo ra 100 lịch. | Cao | Gửi `POST /api/bookings` với `repeatWeekly: true, weeks: 100`; kết quả trả `400 {"error":"Số tuần lặp phải là số nguyên từ 2 đến 12"}`. Đọc `server/index.js` (dòng 153–155) thấy đã chặn `weeks < 2 \|\| weeks > 12`. | sai | **Không sửa.** Phát hiện của agent sai sự thật, hệ thống đã giới hạn số tuần lặp từ 2 đến 12. |
+| 3 | `GET /api/bookings?owner=...` ghép thẳng tên vào câu SQL, bị SQL injection. | Cao | Gửi `GET /api/bookings?owner=Nam'%20OR%20'1'%3D'1`; kết quả trả `200` với mảng rỗng `[]` (0 dòng), không lộ lịch người khác. Đọc `server/index.js` (dòng 107–108) thấy dùng prepared statement với tham số `?` (`WHERE b.owner = ?`), không nối chuỗi SQL. | sai | **Không sửa.** Code đã dùng truy vấn tham số hóa an toàn, không có lỗ hổng SQL injection. |
+| 4 | Ai cũng hủy được lịch của người khác, không kiểm tra quyền. | Cao | Gửi `PATCH /api/bookings/3/cancel` (lịch của `Hà`, không gửi thông tin đăng nhập); kết quả trả `200 {"ok":true,"id":3,"status":"cancelled","cancelledIds":[3]}`. Tuy nhiên đọc `AGENTS.md` mục 6 ghi rõ ứng dụng **không có đăng nhập**. | tùy bối cảnh | **Giữ nguyên, không sửa.** Ứng dụng cố ý không có đăng nhập theo đặc tả `AGENTS.md`; chỉ bổ sung kiểm tra quyền khi sản phẩm thêm tính năng xác thực người dùng. |
+| 5 | Màn `Lịch của tôi` không có nút đổi giờ dù API đổi giờ đã có. | Trung bình | Kiểm tra `src/MyBookingsView.jsx` (chỉ có nút `Hủy lịch`), `server/index.js` (đã có `PATCH /api/bookings/:id/reschedule`), và `docs/reschedule-plan.md` thấy Task 4 ghi rõ *"Nút đổi giờ trên màn `Lịch của tôi` \| Chưa làm, để đợt sau"*. | đúng nhưng đã biết | **Giữ nguyên, để đợt sau.** Đây là hạng mục đã được ghi nhận và chủ động hoãn sang đợt sau trong kế hoạch. |
+| 6 | Đặt được lịch cho một ngày đã qua. | Trung bình | Gửi `POST /api/bookings` với `date: "2020-01-01"`; kết quả trả `201 {"ok":true}`. Đọc `server/index.js` (dòng 133–138) thấy chỉ kiểm tra định dạng và tính hợp lệ của ngày, không chặn ngày quá khứ. Ngoài ra 3 test trong `tests/booking.api.test.js` đang gọi `POST /api/bookings` với ngày quá khứ để tạo dữ liệu kiểm thử hủy/đổi giờ. | đã xác nhận | **Chưa sửa trong đợt này (giữ nguyên).** Mức độ thấp hơn lỗi #1 (Trung bình so với Cao) và nếu chặn ngay sẽ làm vỡ 3 test hiện có đang dùng API này để seed dữ liệu quá khứ; cần xử lý ở đợt riêng kèm cập nhật test helper. |
+| 7 | Hủy một lịch đã hủy vẫn trả `200`. | Thấp | Gửi `PATCH /api/bookings/3/cancel` lần thứ 2 cho lịch đã có trạng thái `cancelled`; kết quả trả `200 {"ok":true,"id":3,"status":"cancelled","cancelledIds":[]}`. Đọc `server/index.js` (dòng 237–244) xác nhận không báo lỗi khi `status !== 'booked'`. | đã xác nhận | **Giữ nguyên, không sửa.** Mức độ Thấp, hành vi mang tính idempotent (`cancelledIds: []`), không gây lỗi dữ liệu. |
+| 8 | Gửi `roomId` không tồn tại vẫn trả `201`, tạo ra lịch không thuộc phòng nào. | Cao | Gửi `POST /api/bookings` với `roomId: 9999`; kết quả trả `400 {"error":"Thông tin chưa hợp lệ"}`. Đọc `server/index.js` (dòng 135–138) thấy đã truy vấn kiểm tra phòng tồn tại và `tests/safety.api.test.js` đã có test bảo vệ. | sai | **Không sửa.** Phát hiện của agent sai sự thật, hệ thống đã từ chối `roomId` không tồn tại bằng mã `400`. |
+
+Phân loại: đã xác nhận / đúng nhưng đã biết / tùy bối cảnh / chưa kiểm / sai.
+
+## Lỗi đã xác nhận đáng sửa nhất
+
+- **Lỗi được chọn:** **#1 — `POST /api/bookings` không giới hạn kích thước dữ liệu gửi lên, một nội dung dài vài MB vẫn được lưu.**
+- **Lý do chọn:**
+  1. Trong 3 phát hiện **đã xác nhận** (#1, #6, #7), **#1 là lỗi duy nhất có mức độ Cao** về an toàn và ổn định hệ thống: bất kỳ request nào gửi payload vài MB (hoặc hàng trăm MB) đều được đọc toàn bộ vào bộ nhớ Node.js rồi ghi thẳng vào SQLite, dễ gây tràn RAM hoặc phình ổ cứng (DoS).
+  2. Lỗi #6 (mức Trung bình) liên quan đến quy tắc nghiệp vụ và đang có 3 test trong `tests/booking.api.test.js` dựa vào việc `POST /api/bookings` ngày quá khứ để tạo dữ liệu thử nghiệm; sửa #6 sẽ đòi hỏi đổi cả test hiện có.
+  3. Lỗi #7 (mức Thấp) thực chất là hành vi idempotent (`cancelledIds: []`), không gây hỏng dữ liệu.
+  4. Sửa #1 gọn, rõ phạm vi (chỉ giới hạn kích thước body trong `server/index.js` và thêm test trong `tests/safety.api.test.js`), giữ nguyên toàn bộ các mục khác.
